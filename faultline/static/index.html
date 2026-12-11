@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>faultline — Chaos Engineering Proxy Control Plane</title>
+<style>
+  :root {
+    --bg: #0c0e14; --surface: #141824; --surface-2: #1c2233; --border: #28324a;
+    --text: #e6edf3; --muted: #8b9bb4; --orange: #fb923c; --red: #f85149;
+    --green: #3fb950; --amber: #e3b341; --cyan: #38bdf8;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); min-height: 100vh; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 13px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, #f97316, #ef4444);
+    display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #fff; font-family: var(--mono);
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; }
+  .brand p { font-size: 12px; color: var(--muted); }
+  .pill {
+    font-size: 11px; font-family: var(--mono); padding: 4px 10px; border-radius: 999px;
+    background: rgba(251,146,60,0.14); color: var(--orange); border: 1px solid rgba(251,146,60,0.35);
+  }
+  main { max-width: 1060px; margin: 0 auto; padding: 18px 20px 36px; display: grid; grid-template-columns: 360px 1fr; gap: 16px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 12px; }
+  .slider-row { margin-bottom: 13px; }
+  .slider-head { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+  .slider-val { font-family: var(--mono); color: var(--orange); font-weight: 700; }
+  input[type="range"] { width: 100%; accent-color: var(--orange); }
+  .btn {
+    background: #ea580c; border: 1px solid #f97316; color: #fff;
+    padding: 8px 13px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover { background: #c2410c; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: var(--mono); }
+  th { text-align: left; color: var(--muted); font-size: 11px; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 8px; border-bottom: 1px solid #1b2233; }
+  .badge { font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+  .s2xx { background: rgba(63,185,80,0.16); color: var(--green); }
+  .s4xx { background: rgba(227,179,65,0.18); color: var(--amber); }
+  .s5xx { background: rgba(248,81,73,0.18); color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">FL</div>
+    <div>
+      <h1>faultline</h1>
+      <p>Chaos Engineering Proxy Control Plane — Live Fault Injection &amp; Schema Drift</p>
+    </div>
+  </div>
+  <span class="pill" id="modePill">Interactive Chaos Simulator</span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Fault Injection Knobs</h2>
+    <div class="slider-row">
+      <div class="slider-head"><span>Max Latency Jitter</span><span class="slider-val" id="vLat">350ms</span></div>
+      <input id="sLat" type="range" min="0" max="2000" step="50" value="350" oninput="syncConfig()" />
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>HTTP 429 Rate Limit</span><span class="slider-val" id="v429">20%</span></div>
+      <input id="s429" type="range" min="0" max="100" step="5" value="20" oninput="syncConfig()" />
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>HTTP 503 Outage</span><span class="slider-val" id="v503">10%</span></div>
+      <input id="s503" type="range" min="0" max="100" step="5" value="10" oninput="syncConfig()" />
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>Mid-Stream TCP Drop</span><span class="slider-val" id="vDrop">10%</span></div>
+      <input id="sDrop" type="range" min="0" max="100" step="5" value="10" oninput="syncConfig()" />
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>JSON Schema Drift</span><span class="slider-val" id="vDrift">25%</span></div>
+      <input id="sDrift" type="range" min="0" max="100" step="5" value="25" oninput="syncConfig()" />
+    </div>
+    <button class="btn" style="width:100%;margin-top:6px;" onclick="fireSimulatedRequest()">&#9889; Fire Proxied API Request</button>
+  </section>
+
+  <section class="card">
+    <h2>Live Proxied Traffic &amp; Injected Faults</h2>
+    <table>
+      <thead>
+        <tr><th>Time</th><th>Endpoint</th><th>Status</th><th>Latency</th><th>Injected Fault</th></tr>
+      </thead>
+      <tbody id="eventsBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+let backendOnline = false;
+let events = [
+  { ts: "12:04:11.204Z", method: "POST", path: "/v1/charges", status: 429, latency_ms: 142, fault: "rate_limit_429 (Retry-After: 3s)" },
+  { ts: "12:04:09.812Z", method: "GET", path: "/v1/customers/cus_91", status: 200, latency_ms: 288, fault: "schema_drift(renamed 'amount' -> 'amount_v2')" },
+  { ts: "12:04:07.110Z", method: "POST", path: "/v1/webhooks/stripe", status: 503, latency_ms: 95, fault: "upstream_503" },
+  { ts: "12:04:04.490Z", method: "GET", path: "/v1/invoices", status: 200, latency_ms: 34, fault: "none" }
+];
+const ENDPOINTS = [["POST","/v1/charges"],["GET","/v1/customers/cus_91"],["POST","/v1/webhooks/stripe"],["POST","/v1/chat/completions"]];
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+function readKnobs() {
+  const lat = Number(document.getElementById("sLat").value);
+  const p429 = Number(document.getElementById("s429").value);
+  const p503 = Number(document.getElementById("s503").value);
+  const pDrop = Number(document.getElementById("sDrop").value);
+  const pDrift = Number(document.getElementById("sDrift").value);
+  document.getElementById("vLat").textContent = lat + "ms";
+  document.getElementById("v429").textContent = p429 + "%";
+  document.getElementById("v503").textContent = p503 + "%";
+  document.getElementById("vDrop").textContent = pDrop + "%";
+  document.getElementById("vDrift").textContent = pDrift + "%";
+  return { latency_min_ms: 0, latency_max_ms: lat, rate_limit_prob: p429/100, error_503_prob: p503/100, drop_stream_prob: pDrop/100, schema_drift_prob: pDrift/100 };
+}
+
+async function syncConfig() {
+  const cfg = readKnobs();
+  if (backendOnline) {
+    await fetch("/_faultline/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
+  }
+}
+
+function renderEvents() {
+  document.getElementById("eventsBody").innerHTML = events.slice(0, 14).map(e => {
+    const cls = e.status >= 500 ? "s5xx" : e.status >= 400 ? "s4xx" : "s2xx";
+    return `<tr>
+      <td style="color:var(--muted);">${esc(e.ts)}</td>
+      <td>${esc(e.method)} ${esc(e.path)}</td>
+      <td><span class="badge ${cls}">${e.status}</span></td>
+      <td>${e.latency_ms}ms</td>
+      <td style="color:${e.fault === "none" ? "var(--muted)" : "var(--orange)"};">${esc(e.fault)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function fireSimulatedRequest() {
+  const cfg = readKnobs();
+  const [method, path] = ENDPOINTS[Math.floor(Math.random() * ENDPOINTS.length)];
+  const lat = Math.floor(Math.random() * (cfg.latency_max_ms + 1)) + 15;
+  let status = 200, fault = "none";
+  if (Math.random() < cfg.rate_limit_prob) { status = 429; fault = "rate_limit_429 (Retry-After: 3s)"; }
+  else if (Math.random() < cfg.error_503_prob) { status = 503; fault = "upstream_503"; }
+  else if (Math.random() < cfg.drop_stream_prob) { status = 200; fault = "mid_stream_drop (truncated body)"; }
+  else if (Math.random() < cfg.schema_drift_prob) { status = 200; fault = "schema_drift(dropped key 'currency')"; }
+  const now = new Date().toISOString().split("T")[1];
+  events.unshift({ ts: now, method, path, status, latency_ms: lat, fault });
+  renderEvents();
+}
+
+async function init() {
+  readKnobs();
+  try {
+    const res = await fetch("/_faultline/api/events");
+    if (res.ok) {
+      backendOnline = true;
+      document.getElementById("modePill").textContent = "Connected to Live Proxy";
+      events = (await res.json()).events || [];
+    }
+  } catch {}
+  renderEvents();
+}
+init();
+</script>
+</body>
+</html>
